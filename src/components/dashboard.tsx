@@ -3,10 +3,11 @@
 import type { FileTransfer, FilePriority, FileStatus } from '@/lib/types';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
-import { Wand2 } from 'lucide-react';
+import { Plus, Wand2 } from 'lucide-react';
 import { FileTransferList } from './file-transfer-list';
 import { ConnectionStatus } from './connection-status';
 import { OptimizeModal } from './optimize-modal';
+import { AddFileModal } from './add-file-modal';
 
 const initialFiles: FileTransfer[] = [
   {
@@ -61,9 +62,20 @@ const initialFiles: FileTransfer[] = [
 
 const priorityOrder: Record<FilePriority, number> = { high: 1, medium: 2, low: 3 };
 
+const getFileType = (fileName: string): FileTransfer['fileType'] => {
+  const extension = fileName.split('.').pop()?.toLowerCase();
+  if (!extension) return 'other';
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(extension)) return 'archive';
+  if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'svg'].includes(extension)) return 'image';
+  if (['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(extension)) return 'video';
+  if (['pdf', 'doc', 'docx', 'txt', 'sh', 'csv', 'xls', 'xlsx'].includes(extension)) return 'document';
+  return 'other';
+};
+
 export function Dashboard() {
   const [files, setFiles] = useState<FileTransfer[]>(initialFiles);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isOptimizeModalOpen, setIsOptimizeModalOpen] = useState(false);
+  const [isAddFileModalOpen, setIsAddFileModalOpen] = useState(false);
 
   const updateFile = useCallback((id: string, newProps: Partial<FileTransfer>) => {
     setFiles((prevFiles) =>
@@ -150,15 +162,37 @@ export function Dashboard() {
     setFiles(files => files.filter(f => f.id !== id));
   };
 
+  const handleAddFile = (newFile: { name: string; size: number, priority: FilePriority }) => {
+    const file: FileTransfer = {
+      id: crypto.randomUUID(),
+      name: newFile.name,
+      size: newFile.size * 1024 * 1024, // MB to bytes
+      priority: newFile.priority,
+      status: 'Queued',
+      progress: 0,
+      speed: 0,
+      eta: Infinity,
+      chunks: { total: Math.ceil(newFile.size), transferred: 0 },
+      fileType: getFileType(newFile.name),
+    };
+    setFiles(prev => [...prev, file]);
+    setIsAddFileModalOpen(false);
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
         <ConnectionStatus />
-        <Button onClick={() => setIsModalOpen(true)}>
-          <Wand2 className="mr-2" />
-          Optimize Strategy
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setIsAddFileModalOpen(true)}>
+            <Plus className="mr-2" />
+            Add File
+          </Button>
+          <Button onClick={() => setIsOptimizeModalOpen(true)}>
+            <Wand2 className="mr-2" />
+            Optimize Strategy
+          </Button>
+        </div>
       </div>
 
       <FileTransferList
@@ -168,7 +202,8 @@ export function Dashboard() {
         onRemoveFile={handleRemoveFile}
       />
       
-      <OptimizeModal isOpen={isModalOpen} onOpenChange={setIsModalOpen} />
+      <OptimizeModal isOpen={isOptimizeModalOpen} onOpenChange={setIsOptimizeModalOpen} />
+      <AddFileModal isOpen={isAddFileModalOpen} onOpenChange={setIsAddFileModalOpen} onAddFile={handleAddFile} />
     </div>
   );
 }
