@@ -35,6 +35,8 @@ This is a Next.js application that demonstrates a smart, resilient file transfer
 *   **Generative AI**:
     *   Genkit
     *   Google Gemini
+*   **Database**:
+    *   Firebase Firestore
 *   **Platform**:
     *   Firebase App Hosting
 *   **Libraries**:
