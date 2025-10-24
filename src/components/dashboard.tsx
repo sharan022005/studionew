@@ -8,57 +8,17 @@ import { FileTransferList } from './file-transfer-list';
 import { ConnectionStatus } from './connection-status';
 import { OptimizeModal } from './optimize-modal';
 import { AddFileModal } from './add-file-modal';
-
-const initialFiles: FileTransfer[] = [
-  {
-    id: '1',
-    name: 'Research_Data_Q4.zip',
-    size: 256 * 1024 * 1024,
-    progress: 0,
-    speed: 0,
-    eta: Infinity,
-    status: 'Queued',
-    priority: 'high',
-    chunks: { total: 256, transferred: 0 },
-    fileType: 'archive',
-  },
-  {
-    id: '2',
-    name: 'Sattelite_Images_Region_B.tiff',
-    size: 120 * 1024 * 1024,
-    progress: 0,
-    speed: 0,
-    eta: Infinity,
-    status: 'Queued',
-    priority: 'medium',
-    chunks: { total: 120, transferred: 0 },
-    fileType: 'image',
-  },
-  {
-    id: '3',
-    name: 'clinic-patient-records.mov',
-    size: 50 * 1024 * 1024,
-    progress: 0,
-    speed: 0,
-    eta: Infinity,
-    status: 'Queued',
-    priority: 'high',
-    chunks: { total: 50, transferred: 0 },
-    fileType: 'video',
-  },
-  {
-    id: '4',
-    name: 'Deployment_Script_v3.sh',
-    size: 5 * 1024 * 1024,
-    progress: 0,
-    speed: 0,
-    eta: Infinity,
-    status: 'Queued',
-    priority: 'low',
-    chunks: { total: 5, transferred: 0 },
-    fileType: 'document',
-  },
-];
+import { useCollection, useFirestore } from '@/firebase';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import { errorEmitter } from '@/firebase/error-emitter';
+import { FirestorePermissionError } from '@/firebase/errors';
 
 const priorityOrder: Record<FilePriority, number> = { high: 1, medium: 2, low: 3 };
 
@@ -73,18 +33,32 @@ const getFileType = (fileName: string): FileTransfer['fileType'] => {
 };
 
 export function Dashboard() {
-  const [files, setFiles] = useState<FileTransfer[]>(initialFiles);
   const [isOptimizeModalOpen, setIsOptimizeModalOpen] = useState(false);
   const [isAddFileModalOpen, setIsAddFileModalOpen] = useState(false);
+  const firestore = useFirestore();
+  const filesCollection = firestore ? collection(firestore, 'files') : null;
+  const { data: files = [], loading } = useCollection<FileTransfer>(filesCollection);
 
-  const updateFile = useCallback((id: string, newProps: Partial<FileTransfer>) => {
-    setFiles((prevFiles) =>
-      prevFiles.map((f) => (f.id === id ? { ...f, ...newProps } : f))
-    );
-  }, []);
+  const updateFile = useCallback(
+    (id: string, newProps: Partial<Omit<FileTransfer, 'id'>>) => {
+      if (!firestore) return;
+      const fileRef = doc(firestore, 'files', id);
+      updateDoc(fileRef, newProps).catch(async (serverError) => {
+        const permissionError = new FirestorePermissionError({
+          path: fileRef.path,
+          operation: 'update',
+          requestResourceData: newProps,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+    },
+    [firestore]
+  );
 
   useEffect(() => {
     const interval = setInterval(() => {
+      if (!firestore || loading || !files || files.length === 0) return;
+
       let activeTransfer = files.find((f) => f.status === 'Uploading');
 
       if (!activeTransfer) {
@@ -116,7 +90,17 @@ export function Dashboard() {
             eta: 0,
           });
           setTimeout(() => {
-            updateFile(currentFile.id, { status: 'Completed' });
+            if (firestore) { // Re-check firestore availability
+                const verifyFileRef = doc(firestore, 'files', currentFile.id);
+                updateDoc(verifyFileRef, { status: 'Completed' }).catch(async (serverError) => {
+                    const permissionError = new FirestorePermissionError({
+                        path: verifyFileRef.path,
+                        operation: 'update',
+                        requestResourceData: { status: 'Completed' },
+                    });
+                    errorEmitter.emit('permission-error', permissionError);
+                });
+            }
           }, 1500); // Simulate verification time
         } else {
           updateFile(currentFile.id, {
@@ -136,7 +120,8 @@ export function Dashboard() {
     }, 1000); // Update every second
 
     return () => clearInterval(interval);
-  }, [files, updateFile]);
+  }, [files, updateFile, firestore, loading]);
+
 
   const handleStatusChange = (id: string, status: FileStatus) => {
     const file = files.find((f) => f.id === id);
@@ -145,10 +130,9 @@ export function Dashboard() {
     if(status === 'Paused' && file.status === 'Uploading') {
         updateFile(id, { status: 'Paused', speed: 0, eta: Infinity });
     } else if (status === 'Uploading' && file.status === 'Paused') {
-        // Find if another transfer is active
         const activeTransfer = files.find(f => f.status === 'Uploading');
         if (activeTransfer) {
-            updateFile(activeTransfer.id, { status: 'Paused', speed: 0, eta: Infinity });
+            updateFile(activeTransfer.id, { status: 'Queued' });
         }
         updateFile(id, { status: 'Uploading' });
     }
@@ -158,13 +142,21 @@ export function Dashboard() {
     updateFile(id, { priority });
   };
   
-  const handleRemoveFile = (id: string) => {
-    setFiles(files => files.filter(f => f.id !== id));
+  const handleRemoveFile = async (id: string) => {
+    if (!firestore) return;
+    const fileRef = doc(firestore, 'files', id);
+    deleteDoc(fileRef).catch(async (serverError) => {
+        const permissionError = new FirestorePermissionError({
+            path: fileRef.path,
+            operation: 'delete',
+        });
+        errorEmitter.emit('permission-error', permissionError);
+    });
   };
 
-  const handleAddFile = (newFile: { name: string; size: number, priority: FilePriority }) => {
-    const file: FileTransfer = {
-      id: crypto.randomUUID(),
+  const handleAddFile = async (newFile: { name: string; size: number, priority: FilePriority }) => {
+    if (!firestore || !filesCollection) return;
+    const fileData: Omit<FileTransfer, 'id'> = {
       name: newFile.name,
       size: newFile.size * 1024 * 1024, // MB to bytes
       priority: newFile.priority,
@@ -174,8 +166,16 @@ export function Dashboard() {
       eta: Infinity,
       chunks: { total: Math.ceil(newFile.size), transferred: 0 },
       fileType: getFileType(newFile.name),
+      createdAt: serverTimestamp() as any,
     };
-    setFiles(prev => [...prev, file]);
+    addDoc(filesCollection, fileData).catch(async (serverError) => {
+        const permissionError = new FirestorePermissionError({
+            path: filesCollection.path,
+            operation: 'create',
+            requestResourceData: fileData
+        });
+        errorEmitter.emit('permission-error', permissionError);
+    });
     setIsAddFileModalOpen(false);
   }
 
@@ -197,6 +197,7 @@ export function Dashboard() {
 
       <FileTransferList
         files={files}
+        loading={loading}
         onStatusChange={handleStatusChange}
         onPriorityChange={handlePriorityChange}
         onRemoveFile={handleRemoveFile}

@@ -1,3 +1,5 @@
+import { FieldValue } from "firebase/firestore";
+
 export type FileStatus =
   | 'Uploading'
   | 'Paused'
@@ -19,4 +21,5 @@ export interface FileTransfer {
   priority: FilePriority;
   chunks: { total: number; transferred: number };
   fileType: 'video' | 'image' | 'archive' | 'document' | 'other';
+  createdAt: FieldValue;
 }

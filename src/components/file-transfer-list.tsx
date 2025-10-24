@@ -14,6 +14,7 @@ import {
   Clock,
   Loader,
   Cloud,
+  Inbox,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,9 +42,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { Skeleton } from './ui/skeleton';
 
 interface FileTransferListProps {
   files: FileTransfer[];
+  loading: boolean;
   onStatusChange: (id: string, status: FileStatus) => void;
   onPriorityChange: (id: string, priority: FilePriority) => void;
   onRemoveFile: (id: string) => void;
@@ -67,7 +70,7 @@ const formatBytes = (bytes: number, decimals = 2) => {
 };
 
 const formatEta = (seconds: number) => {
-  if (seconds === Infinity || seconds < 0) return 'N/A';
+  if (seconds === Infinity || seconds < 0 || isNaN(seconds)) return 'N/A';
   if (seconds < 60) return `${Math.round(seconds)}s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
   return `${Math.round(seconds / 3600)}h`;
@@ -85,12 +88,86 @@ const statusConfig: Record<
   Failed: { icon: <XCircle className="h-3 w-3" />, color: 'text-red-400', variant: 'destructive' },
 };
 
+const TableSkeleton = () => (
+  <Table>
+    <TableHeader>
+      <TableRow>
+        <TableHead className="w-[40%]">File</TableHead>
+        <TableHead>Status</TableHead>
+        <TableHead className="w-[20%]">Progress</TableHead>
+        <TableHead>Speed & ETA</TableHead>
+        <TableHead>Priority</TableHead>
+        <TableHead className="text-right">Actions</TableHead>
+      </TableRow>
+    </TableHeader>
+    <TableBody>
+      {[...Array(3)].map((_, i) => (
+        <TableRow key={i}>
+          <TableCell>
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-5 w-5" />
+              <div>
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-3 w-20 mt-1" />
+              </div>
+            </div>
+          </TableCell>
+          <TableCell><Skeleton className="h-6 w-24" /></TableCell>
+          <TableCell><Skeleton className="h-4 w-32" /></TableCell>
+          <TableCell><Skeleton className="h-4 w-24" /></TableCell>
+          <TableCell><Skeleton className="h-8 w-24" /></TableCell>
+          <TableCell className="text-right"><Skeleton className="h-8 w-16" /></TableCell>
+        </TableRow>
+      ))}
+    </TableBody>
+  </Table>
+)
+
+const EmptyState = () => (
+  <div className="flex flex-col items-center justify-center text-center p-12 border-2 border-dashed rounded-lg">
+    <Inbox className="h-12 w-12 text-muted-foreground" />
+    <h3 className="mt-4 text-lg font-semibold text-foreground">No Files in Queue</h3>
+    <p className="mt-2 text-sm text-muted-foreground">
+      Click "Add File" to start a new transfer.
+    </p>
+  </div>
+)
+
 export function FileTransferList({
   files,
+  loading,
   onStatusChange,
   onPriorityChange,
   onRemoveFile,
 }: FileTransferListProps) {
+  if (loading) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>File Transfers</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="w-full overflow-x-auto">
+            <TableSkeleton />
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (files.length === 0) {
+     return (
+      <Card>
+        <CardHeader>
+          <CardTitle>File Transfers</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <EmptyState />
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <TooltipProvider>
       <Card>
@@ -154,6 +231,7 @@ export function FileTransferList({
                           onValueChange={(value: FilePriority) =>
                             onPriorityChange(file.id, value)
                           }
+                          disabled={file.status === 'Completed' || file.status === 'Verifying'}
                         >
                           <SelectTrigger className="w-[100px] h-8 text-xs">
                             <SelectValue placeholder="Priority" />
@@ -187,6 +265,7 @@ export function FileTransferList({
                               <TooltipContent>Resume</TooltipContent>
                             </Tooltip>
                           )}
+                           {file.status !== 'Uploading' && file.status !== 'Paused' && <div className="w-8 h-8"/>}
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => onRemoveFile(file.id)}>

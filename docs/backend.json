@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "FileTransfer": {
+      "title": "File Transfer",
+      "description": "Represents a file being transferred.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the file."
+        },
+        "size": {
+          "type": "number",
+          "description": "Size of the file in bytes."
+        },
+        "progress": {
+          "type": "number",
+          "description": "Transfer progress from 0 to 100."
+        },
+        "speed": {
+          "type": "number",
+          "description": "Transfer speed in MB/s."
+        },
+        "eta": {
+          "type": "number",
+          "description": "Estimated time of arrival in seconds."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Uploading", "Paused", "Completed", "Queued", "Failed", "Verifying"],
+          "description": "Current status of the transfer."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Priority of the transfer."
+        },
+        "chunks": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "number"
+            },
+            "transferred": {
+              "type": "number"
+            }
+          }
+        },
+        "fileType": {
+          "type": "string",
+          "enum": ["video", "image", "archive", "document", "other"],
+          "description": "Type of the file."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the file was added."
+        }
+      },
+      "required": ["name", "size", "status", "priority", "createdAt"]
+    }
+  },
+  "auth": {
+    "providers": []
+  },
+  "firestore": {
+    "/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/FileTransfer"
+      },
+      "description": "Stores individual file transfer records."
+    }
+  }
+}
